@@ -19,12 +19,18 @@ function sharp(c, most = 2) { const d = Math.min(most, devicePixelRatio || 1), w
 const sheet = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
 let wide = innerWidth; const onWidth = []; addEventListener('resize', () => { if (innerWidth !== wide) { wide = innerWidth; onWidth.forEach((f) => f()); } });
 
-// Stars: two thousand points in a ball around the eye, turning slowly in front of everything.
-{ const c = $('#stars'); let s = sharp(c, 1.5); onWidth.push(() => (s = sharp(c, 1.5)));
-  const N = small ? 1100 : 2000, P = new Float32Array(N * 3); for (let i = 0; i < N * 3; i += 3) { const z = rnd() * 2 - 1, a = rnd() * TAU, q = Math.sqrt(1 - z * z), r = 1.2 * Math.cbrt(rnd()); P[i] = Math.cos(a) * q * r; P[i + 1] = Math.sin(a) * q * r; P[i + 2] = z * r; }
-  const k45 = Math.SQRT1_2, draw = (t) => { const { x, w, h } = s, f = h * .6516, ax = -t / 40, ay = -t / 60, cx = Math.cos(ax), sx = Math.sin(ax), cy = Math.cos(ay), sy = Math.sin(ay); x.clearRect(0, 0, w, h); x.fillStyle = '#fff';
-    for (let i = 0; i < N * 3; i += 3) { const X = P[i] * cy + P[i + 2] * sy, z = P[i + 2] * cy - P[i] * sy, Y = P[i + 1] * cx - z * sx, Z = P[i + 1] * sx + z * cx, d = 1 - Z; if (d < .1) continue; const px = w / 2 + (X - Y) * k45 / d * f, py = h / 2 - (X + Y) * k45 / d * f; if (px < -9 || py < -9 || px > w + 9 || py > h + 9) continue; const q = .001 * h / d; if (q < 1.6) { x.globalAlpha = clamp(q * .62, .16, .95); x.fillRect(px - .55, py - .55, 1.1, 1.1); } else { x.globalAlpha = .95; x.beginPath(); x.arc(px, py, q / 2, 0, TAU); x.fill(); } } };
-  draw(0); if (!calm) { let last = 0; const step = (n) => { if (n - last > 15) { last = n; draw(n / 1000); } requestAnimationFrame(step); }; requestAnimationFrame(step); } else onWidth.push(() => draw(0)); }
+// Stars: two thousand points in a ball around the eye, turning slowly in front of everything. Drawn by the
+// graphics chip: a flat canvas of this size left black marks on an iPhone. Without WebGL there are no stars.
+{ const c = $('#stars'), gl = c.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true, powerPreference: 'low-power' });
+  if (gl) { const N = 2000, P = new Float32Array(N * 3); for (let i = 0; i < N * 3; i += 3) { const z = rnd() * 2 - 1, a = rnd() * TAU, q = Math.sqrt(1 - z * z), r = 1.2 * Math.cbrt(rnd()); P[i] = Math.cos(a) * q * r; P[i + 1] = Math.sin(a) * q * r; P[i + 2] = z * r; }
+    const part = (type, code) => { const o = gl.createShader(type); gl.shaderSource(o, code); gl.compileShader(o); return o; }; let turn, size;
+    const start = () => { const g = gl.createProgram();
+      gl.attachShader(g, part(gl.VERTEX_SHADER, 'attribute vec3 p;uniform vec2 t;uniform vec2 s;varying float a;void main(){float c=cos(t.y),d=sin(t.y);vec3 q=vec3(p.x*c+p.z*d,p.y,p.z*c-p.x*d);c=cos(t.x);d=sin(t.x);q=vec3(q.x,q.y*c-q.z*d,q.y*d+q.z*c);q=vec3((q.x-q.y)*.70710678,(q.x+q.y)*.70710678,q.z);float e=1.-q.z;gl_Position=vec4(q.x*1.3032/s.x,q.y*1.3032,e-.2,e);float z=.001*s.y/max(e,.1);gl_PointSize=max(z,1.6);a=clamp(z/1.6,.2,1.);}'));
+      gl.attachShader(g, part(gl.FRAGMENT_SHADER, 'precision mediump float;varying float a;void main(){float d=length(gl_PointCoord-.5);float k=a*(1.-smoothstep(.32,.5,d));gl_FragColor=vec4(k);}'));
+      gl.bindAttribLocation(g, 0, 'p'); gl.linkProgram(g); gl.useProgram(g); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, P, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0, 0, 0, 0); turn = gl.getUniformLocation(g, 't'); size = gl.getUniformLocation(g, 's'); };
+    let time = 0; const fit = () => { const d = Math.min(2, devicePixelRatio || 1), w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } gl.viewport(0, 0, w, h); gl.uniform2f(size, w / h, h); }, draw = () => { gl.uniform2f(turn, -time / 40, -time / 60); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.POINTS, 0, N); };
+    start(); fit(); draw(); addEventListener('resize', () => { fit(); draw(); }); let lost = false; c.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; }); c.addEventListener('webglcontextrestored', () => { lost = false; start(); fit(); draw(); });
+    if (!calm) { let last = performance.now(); const step = (n) => { time += Math.min(.05, (n - last) / 1000); last = n; if (!lost) draw(); requestAnimationFrame(step); }; requestAnimationFrame(step); } } }
 
 // The two moving backgrounds play only while they can be seen.
 $$('video.scene').forEach((v) => { if (calm) { v.preload = 'metadata'; return; } new IntersectionObserver(([e]) => (e.isIntersecting ? v.play().catch(() => {}) : v.pause()), { rootMargin: '300px 0px' }).observe(v); });
@@ -55,8 +61,14 @@ addEventListener('scroll', () => { if (!waiting) { waiting = true; requestAnimat
 const settle = () => { measureRow(); onScroll(); }; addEventListener('resize', settle); settle(); document.fonts?.ready.then(settle); addEventListener('load', settle);
 
 // They pass by at 38 px a second on a curve, and follow a finger.
-const pass = $('.pass');
-if (pass && !calm) {
+const pass = $('.pass'); html.classList.toggle('by-hand', small);
+if (pass && small) {
+  // On a phone they are turned by hand: a swipe, the arrows, and dots that say where you are.
+  const all = $$('li', pass), dots = $$('.turn i'), now = () => { const m = pass.getBoundingClientRect(), c = m.left + m.width / 2; return all.reduce((a, l, i) => { const r = l.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - c); return d < a[1] ? [i, d] : a; }, [0, 1e9])[0]; };
+  const mark = (n) => [all, dots].forEach((set) => set.forEach((x, i) => x.classList.toggle('on', i === n)));
+  const to = (i) => { const l = all[(i + all.length) % all.length].getBoundingClientRect(), m = pass.getBoundingClientRect(); pass.scrollBy({ left: l.left + l.width / 2 - m.left - m.width / 2, behavior: calm ? 'auto' : 'smooth' }); };
+  $$('[data-turn]').forEach((b) => (b.onclick = () => to(now() + +b.dataset.turn))); let busy = false; pass.addEventListener('scroll', () => { if (busy) return; busy = true; requestAnimationFrame(() => { busy = false; mark(now()); }); }, { passive: true }); mark(now());
+} else if (pass && !calm) {
   const ul = $('ul', pass), own = [...ul.children]; let loop = 0, x = 0, v = 38, from = null, moved = 0, over = false;
   const fill = () => { while (ul.children.length > own.length) ul.lastChild.remove(); loop = own.reduce((a, l) => a + l.offsetWidth + 24, 0); const sets = Math.ceil((innerWidth + loop) / loop) + 1; for (let s = 1; s < sets; s++) own.forEach((l) => { const d = l.cloneNode(true); d.setAttribute('aria-hidden', 'true'); $$('a', d).forEach((a) => (a.tabIndex = -1)); ul.append(d); }); }; fill(); onWidth.push(fill);
   pass.addEventListener('pointerenter', (e) => (over = e.pointerType === 'mouse')); pass.addEventListener('pointerleave', () => (over = false)); pass.addEventListener('pointerdown', (e) => { from = e.clientX; moved = 0; });
