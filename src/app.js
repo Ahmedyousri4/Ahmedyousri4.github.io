@@ -104,3 +104,8 @@ if (box) { let sx = null; box.addEventListener('pointerdown', (e) => (sx = e.cli
 // A picture, as large as the screen
 const view = $('.view'), look = (src, alt) => { const i = $('img', view); i.src = src; i.alt = alt; view.showModal(); };
 $('.zoom')?.addEventListener('click', (e) => { const i = $('img', e.currentTarget); look(i.src, i.alt); }); $$('.cert').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); look(a.href, a.getAttribute('aria-label')); }));
+
+// The app running inside the phone: only while it can be seen, until someone stops it. The screens around it open in full.
+{ const v = $('video.app'), b = $('.halt'); let stopped = calm, near = false;
+  if (v) { const set = () => { b.setAttribute('aria-pressed', stopped); b.classList.toggle('on', stopped); near && !stopped ? v.play().catch(() => {}) : v.pause(); }; b.onclick = () => { stopped = !stopped; set(); }; new IntersectionObserver(([e]) => { near = e.isIntersecting; set(); }, { rootMargin: '200px 0px' }).observe(v); }
+  $$('.shot').forEach((x) => (x.onclick = () => look(x.dataset.full, x.getAttribute('aria-label')))); }
